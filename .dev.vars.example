@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local development (never commit .dev.vars).
+ANTHROPIC_API_KEY=your-anthropic-api-key
+# Set to 1 to run without an API key: KREUU answers with canned text so you can try the UI.
+# KREUU_MOCK_AI=1

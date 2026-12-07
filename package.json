@@ -1,29 +1,30 @@
 {
   "name": "kreuu",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "KREUU — group chat with a context-aware AI participant that helps teams brainstorm, summarize, and track decisions.",
+  "type": "module",
+  "description": "KREUU — group chat with a context-aware AI participant that helps teams brainstorm, summarize, and track decisions. Runs on Cloudflare Workers, D1 and Durable Objects.",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test --experimental-strip-types lib/**/*.test.ts"
+    "build": "vite build",
+    "dev": "vite build && wrangler d1 migrations apply kreuu --local && wrangler dev",
+    "deploy": "vite build && wrangler d1 migrations apply kreuu --remote && wrangler deploy",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p worker/tsconfig.json",
+    "test": "node --test --experimental-strip-types shared/*.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
-    "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.120.0",
-    "next": "^16.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "server-only": "^0.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "typescript": "^5.9.3"
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "wrangler": "^4.171.1"
   }
 }

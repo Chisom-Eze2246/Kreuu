@@ -1,0 +1,38 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kreuu",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The React app (built by Vite). API and WebSocket routes hit the Worker first.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  // Persistent data: users, rooms, messages, decisions, action items.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kreuu",
+      "database_id": "local-dev-placeholder",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // One Durable Object per room: live WebSockets, ordering, and KREUU's turns.
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "RoomHub" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomHub"] }],
+
+  "vars": {
+    "KREUU_MODEL": "claude-opus-5-5"
+  },
+  // Secret (set with `npx wrangler secret put ANTHROPIC_API_KEY`):
+  //   ANTHROPIC_API_KEY
+
+  "observability": { "enabled": true }
+}
