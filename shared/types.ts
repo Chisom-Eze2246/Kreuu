@@ -22,6 +22,10 @@ export interface Room {
   invite_code: string;
   summary: string;
   summary_updated_at: string | null;
+  ai_enabled: boolean;
+  /** Owner-written guidance for KREUU in this room (tone, role, focus). */
+  ai_instructions: string;
+  daily_ai_limit: number;
   created_by: string;
   created_at: string;
 }
@@ -43,6 +47,7 @@ export interface Decision {
   title: string;
   rationale: string;
   status: DecisionStatus;
+  owner: string | null;
   source_message_id: string | null;
   created_by_ai: boolean;
   created_at: string;
@@ -61,8 +66,15 @@ export interface ActionItem {
   created_at: string;
 }
 
+export interface AiUsage {
+  today: number;
+  limit: number;
+}
+
 export interface RoomState {
   room: Room;
+  myRole: Member["role"];
+  aiUsage: AiUsage;
   members: Member[];
   messages: ChatMessage[];
   decisions: Decision[];
@@ -76,5 +88,6 @@ export type RoomEvent =
   | { type: "decision"; decision: Decision }
   | { type: "action_item"; actionItem: ActionItem }
   | { type: "room"; room: Room }
+  | { type: "ai_usage"; aiUsage: AiUsage }
   | { type: "member"; member: Member }
   | { type: "presence"; online: string[] };

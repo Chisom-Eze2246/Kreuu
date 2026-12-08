@@ -3,9 +3,11 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { renderRoomContext } from "../shared/context.ts";
 import { buildUserTurn, EXTRACTION_INSTRUCTIONS, SYSTEM_PROMPT } from "../shared/prompts.ts";
-import type { AiMode, ChatMessage, Decision, Room, RoomEvent, RoomState } from "../shared/types.ts";
+import type { AiMode, ChatMessage, Decision, RoomEvent } from "../shared/types.ts";
 import { HISTORY_LIMIT, insertMessage, loadRoomState, toActionItem, toDecision, updateMessage } from "./db.ts";
 import type { Env } from "./env.ts";
+
+type LoadedState = NonNullable<Awaited<ReturnType<typeof loadRoomState>>>;
 import { newId, now } from "./http.ts";
 
 const BROADCAST_INTERVAL_MS = 120;
@@ -19,6 +21,7 @@ const ExtractionSchema = z.object({
       title: z.string(),
       rationale: z.string(),
       status: z.enum(["proposed", "agreed", "rejected"]),
+      owner: z.string().nullable(),
     }),
   ),
   action_items: z.array(
@@ -104,7 +107,7 @@ export async function runTurn(p: TurnParams): Promise<void> {
     if (p.mode === "summarize") {
       const updatedAt = now();
       await db.prepare("UPDATE rooms SET summary = ?, summary_updated_at = ? WHERE id = ?").bind(text, updatedAt, p.roomId).run();
-      p.broadcast({ type: "room", room: { ...state.room, summary: text, summary_updated_at: updatedAt } as Room });
+      p.broadcast({ type: "room", room: { ...state.room, summary: text, summary_updated_at: updatedAt } });
       // A summary is a natural checkpoint: quietly refresh the tracker too.
       const extraction = await brain.extract(roomContext, p.invokedBy, "");
       await recordExtraction(p, state, extraction);
@@ -180,7 +183,7 @@ function claudeBrain(env: Env): Brain | null {
 }
 
 /** Canned behaviour for trying the app without an API key (KREUU_MOCK_AI=1). */
-function mockBrain(state: RoomState): Brain {
+function mockBrain(state: LoadedState): Brain {
   const people = state.messages.filter((m) => m.kind === "user");
   return {
     async stream(_ctx, p, onText) {
@@ -201,7 +204,7 @@ function mockBrain(state: RoomState): Brain {
     async extract() {
       const decisions = people
         .filter((m) => /^(let'?s|we('ll| will)|agreed|decided)\b/i.test(m.content.trim()))
-        .map((m) => ({ title: m.content.trim().slice(0, 120), rationale: "", status: "agreed" as const }));
+        .map((m) => ({ title: m.content.trim().slice(0, 120), rationale: "", status: "agreed" as const, owner: null }));
       const action_items = people
         .filter((m) => /\b(i'?ll|i will|todo)\b/i.test(m.content))
         .map((m) => ({ description: m.content.trim().slice(0, 200), owner: null, due: null }));
@@ -218,7 +221,7 @@ interface Recorded {
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-async function recordExtraction(p: TurnParams, state: RoomState, extraction: Extraction): Promise<Recorded> {
+async function recordExtraction(p: TurnParams, state: LoadedState, extraction: Extraction): Promise<Recorded> {
   const db = p.env.DB;
   const out: Recorded = { newDecisions: [], updatedDecisions: [], newActions: [] };
   const byTitle = new Map(state.decisions.map((d) => [norm(d.title), d]));
@@ -229,10 +232,12 @@ async function recordExtraction(p: TurnParams, state: RoomState, extraction: Ext
     const existing = byTitle.get(norm(title));
     const t = now();
     if (existing) {
-      if (existing.status !== d.status) {
-        const updated: Decision = { ...existing, status: d.status, rationale: d.rationale || existing.rationale, updated_at: t };
-        await db.prepare("UPDATE decisions SET status = ?, rationale = ?, updated_at = ? WHERE id = ?")
-          .bind(updated.status, updated.rationale, t, existing.id).run();
+      if (existing.status !== d.status || (d.owner && !existing.owner)) {
+        const updated: Decision = {
+          ...existing, status: d.status, rationale: d.rationale || existing.rationale, owner: existing.owner || d.owner, updated_at: t,
+        };
+        await db.prepare("UPDATE decisions SET status = ?, rationale = ?, owner = ?, updated_at = ? WHERE id = ?")
+          .bind(updated.status, updated.rationale, updated.owner, t, existing.id).run();
         byTitle.set(norm(title), updated);
         p.broadcast({ type: "decision", decision: updated });
         out.updatedDecisions.push(`${title} → ${d.status}`);
@@ -240,13 +245,13 @@ async function recordExtraction(p: TurnParams, state: RoomState, extraction: Ext
       continue;
     }
     const row = {
-      id: newId(), room_id: p.roomId, title, rationale: d.rationale, status: d.status,
+      id: newId(), room_id: p.roomId, title, rationale: d.rationale, status: d.status, owner: d.owner || null,
       source_message_id: p.triggerMessageId, created_by_ai: 1, created_at: t, updated_at: t,
     };
     await db.prepare(
-      `INSERT INTO decisions (id, room_id, title, rationale, status, source_message_id, created_by_ai, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(row.id, row.room_id, row.title, row.rationale, row.status, row.source_message_id, row.created_by_ai, row.created_at, row.updated_at).run();
+      `INSERT INTO decisions (id, room_id, title, rationale, status, owner, source_message_id, created_by_ai, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(row.id, row.room_id, row.title, row.rationale, row.status, row.owner, row.source_message_id, row.created_by_ai, row.created_at, row.updated_at).run();
     const decision = toDecision(row);
     byTitle.set(norm(title), decision);
     p.broadcast({ type: "decision", decision });

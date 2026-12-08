@@ -34,3 +34,17 @@ test("renders participants, decisions, and transcript with names", () => {
   assert.match(out, /KREUU: Noted\./);
   assert.doesNotMatch(out, /Room created|partial/);
 });
+
+test("includes owner instructions and decision owners when set", () => {
+  const out = renderRoomContext({
+    room: { name: "R", purpose: "", summary: "", ai_instructions: "Be blunt. Focus on pricing." },
+    members: [],
+    messages: [],
+    decisions: [{ id: "d", title: "Ship v1", rationale: "", status: "agreed", owner: "Ada" } as Decision],
+    actionItems: [],
+  });
+  assert.match(out, /<room_instructions>[\s\S]*Be blunt\. Focus on pricing\.[\s\S]*<\/room_instructions>/);
+  assert.match(out, /\[agreed\] Ship v1 \(owner: Ada\)/);
+  const none = renderRoomContext({ room: { name: "R", purpose: "", summary: "" }, members: [], messages: [], decisions: [], actionItems: [] });
+  assert.doesNotMatch(none, /room_instructions/);
+});

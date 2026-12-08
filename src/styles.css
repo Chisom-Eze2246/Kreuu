@@ -98,3 +98,5 @@ input:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-colo
 .people span { font-size: 0.8rem; border: 1px solid var(--line); border-radius: 999px; padding: 0.1rem 0.5rem; }
 .people .off { color: var(--muted); }
 .conn { font-size: 0.75rem; color: var(--warn); }
+.linkish { border: none; background: none; padding: 0; color: var(--accent); cursor: pointer; margin-top: 0.25rem; }
+.linkish:hover { text-decoration: underline; }

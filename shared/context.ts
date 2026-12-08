@@ -1,7 +1,7 @@
 import type { ActionItem, ChatMessage, Decision, Room } from "./types.ts";
 
 export interface RoomContext {
-  room: Pick<Room, "name" | "purpose" | "summary">;
+  room: Pick<Room, "name" | "purpose" | "summary"> & { ai_instructions?: string };
   members: { id: string; display_name: string }[];
   messages: ChatMessage[]; // oldest first
   decisions: Decision[];
@@ -35,6 +35,10 @@ export function renderRoomContext(ctx: RoomContext): string {
   parts.push(`Participants: ${ctx.members.map((m) => m.display_name).join(", ") || "(none)"}`);
   parts.push(`</room>`);
 
+  if (ctx.room.ai_instructions?.trim()) {
+    parts.push(`<room_instructions>\nThe room owner configured how you should work here:\n${ctx.room.ai_instructions.trim()}\n</room_instructions>`);
+  }
+
   if (ctx.room.summary) {
     parts.push(`<earlier_summary>\n${ctx.room.summary}\n</earlier_summary>`);
   }
@@ -43,7 +47,7 @@ export function renderRoomContext(ctx: RoomContext): string {
   if (live.length) {
     parts.push(
       `<decision_log>\n${live
-        .map((d) => `- [${d.status}] ${d.title}${d.rationale ? ` — ${d.rationale}` : ""}`)
+        .map((d) => `- [${d.status}] ${d.title}${d.owner ? ` (owner: ${d.owner})` : ""}${d.rationale ? ` — ${d.rationale}` : ""}`)
         .join("\n")}\n</decision_log>`,
     );
   }

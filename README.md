@@ -13,7 +13,11 @@ Runs entirely on **Cloudflare**: Workers (API + static app), D1 (database), and 
 | `/summarize` | A catch-up summary. It becomes the room's rolling memory (shown in the sidebar and fed into future turns), and KREUU quietly refreshes the tracker. |
 | `/decisions` | Pulls decisions (proposed / agreed / rejected) and action items (owner, due date) into the shared tracker, skipping ones already there. |
 
-KREUU's answers stream live to everyone in the room. Anyone can change a decision's status, tick off action items, or add items by hand. The sidebar shows who's online.
+KREUU's answers stream live to everyone in the room. Anyone can change a decision's status or owner, tick off action items, or add items by hand. The sidebar shows who's online.
+
+**Room owners** control KREUU per room: switch it on or off, give it standing instructions (role, tone, focus — like a custom agent), and set a daily reply limit. A site-wide daily cap (`KREUU_GLOBAL_DAILY_LIMIT` in `wrangler.jsonc`, default 500) protects your API bill on a public deployment.
+
+**Live deployment:** https://kreuu.ceze12334.workers.dev
 
 ## Architecture
 
@@ -73,7 +77,7 @@ Open http://localhost:8787 **on the same machine** where you ran the command.
    npx wrangler d1 create kreuu
    ```
 
-2. Copy the `database_id` it prints into `wrangler.jsonc` (replacing `local-dev-placeholder`).
+2. Copy the `database_id` it prints into `wrangler.jsonc`.
 3. Add your Claude API key as a secret:
 
    ```bash

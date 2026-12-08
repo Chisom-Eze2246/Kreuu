@@ -1,6 +1,6 @@
 import type { Member, Room, User } from "../shared/types.ts";
 import { createSession, destroySession, getUser, hashPassword, requireUser, verifyPassword } from "./auth.ts";
-import { isMember } from "./db.ts";
+import { memberRole } from "./db.ts";
 import type { Env } from "./env.ts";
 import { HttpError, json, newId, now, readJson, str } from "./http.ts";
 import { CALLER_HEADER, type Caller } from "./room.ts";
@@ -92,6 +92,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       invite_code: inviteCode(),
       summary: "",
       summary_updated_at: null,
+      ai_enabled: true,
+      ai_instructions: "",
+      daily_ai_limit: 50,
       created_by: user.id,
       created_at: now(),
     };
@@ -126,15 +129,16 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (match) {
     const [, roomId, sub] = match;
     if (sub === "member-joined") throw new HttpError(404, "Not found");
-    if (!(await isMember(env.DB, roomId, user.id))) throw new HttpError(404, "Room not found");
-    return forward(env, roomId, user, request);
+    const role = await memberRole(env.DB, roomId, user.id);
+    if (!role) throw new HttpError(404, "Room not found");
+    return forward(env, roomId, user, request, role);
   }
 
   throw new HttpError(404, "Not found");
 }
 
-function forward(env: Env, roomId: string, user: User, request: Request): Promise<Response> {
-  const caller: Caller = { roomId, userId: user.id, displayName: user.display_name };
+function forward(env: Env, roomId: string, user: User, request: Request, role: Member["role"] = "member"): Promise<Response> {
+  const caller: Caller = { roomId, userId: user.id, displayName: user.display_name, role };
   const headers = new Headers(request.headers);
   headers.set(CALLER_HEADER, JSON.stringify(caller));
   const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));

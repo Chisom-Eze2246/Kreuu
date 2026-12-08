@@ -17,7 +17,7 @@
     {
       "binding": "DB",
       "database_name": "kreuu",
-      "database_id": "local-dev-placeholder",
+      "database_id": "6397109b-5e4a-49e6-8eaf-f19c92e5d214",
       "migrations_dir": "migrations"
     }
   ],
@@ -29,7 +29,9 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomHub"] }],
 
   "vars": {
-    "KREUU_MODEL": "claude-opus-5-5"
+    "KREUU_MODEL": "claude-opus-5-5",
+    // Max KREUU replies per UTC day across all rooms (protects your API bill).
+    "KREUU_GLOBAL_DAILY_LIMIT": "500"
   },
   // Secret (set with `npx wrangler secret put ANTHROPIC_API_KEY`):
   //   ANTHROPIC_API_KEY

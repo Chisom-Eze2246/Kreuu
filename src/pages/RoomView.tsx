@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseInvocation } from "../../shared/commands.ts";
-import type { ActionItem, ChatMessage, Decision, DecisionStatus, Member, Room, RoomEvent, RoomState, User } from "../../shared/types.ts";
+import type { ActionItem, AiUsage, ChatMessage, Decision, DecisionStatus, Member, Room, RoomEvent, RoomState, User } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { Markdown } from "../components/Markdown.tsx";
 import { Link } from "../router.tsx";
@@ -21,6 +21,8 @@ export function RoomView({ me, roomId }: { me: User; roomId: string }) {
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [actions, setActions] = useState<ActionItem[]>([]);
   const [online, setOnline] = useState<string[]>([]);
+  const [myRole, setMyRole] = useState<Member["role"]>("member");
+  const [aiUsage, setAiUsage] = useState<AiUsage | null>(null);
   const [connected, setConnected] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [draft, setDraft] = useState("");
@@ -32,11 +34,16 @@ export function RoomView({ me, roomId }: { me: User; roomId: string }) {
   const base = `/api/rooms/${roomId}`;
   const names = useMemo(() => new Map(members.map((m) => [m.id, m.display_name])), [members]);
   const aiBusy = messages.some((m) => m.kind === "ai" && m.status === "streaming");
+  const aiOff = room ? !room.ai_enabled : false;
+  const aiLimitReached = !!aiUsage && aiUsage.today >= aiUsage.limit;
+  const aiUnavailable = aiBusy || aiOff || aiLimitReached;
 
   const loadState = useCallback(async () => {
     try {
       const s = await api<RoomState>(`${base}/state`);
       setRoom(s.room);
+      setMyRole(s.myRole);
+      setAiUsage(s.aiUsage);
       setMembers(s.members);
       setMessages(s.messages);
       setDecisions(s.decisions);
@@ -64,6 +71,7 @@ export function RoomView({ me, roomId }: { me: User; roomId: string }) {
         case "room": return setRoom(e.room);
         case "member": return setMembers((l) => upsert(l, e.member));
         case "presence": return setOnline(e.online);
+        case "ai_usage": return setAiUsage(e.aiUsage);
       }
     };
 
@@ -106,7 +114,11 @@ export function RoomView({ me, roomId }: { me: User; roomId: string }) {
   async function send(text: string) {
     const content = text.trim();
     if (!content || sending) return;
-    if (parseInvocation(content) && aiBusy) return setError("KREUU is still answering. Give it a moment.");
+    if (parseInvocation(content)) {
+      if (aiBusy) return setError("KREUU is still answering. Give it a moment.");
+      if (aiOff) return setError("KREUU is switched off in this room.");
+      if (aiLimitReached) return setError("KREUU has reached this room's daily limit. It resets at midnight UTC.");
+    }
     setSending(true);
     setError(null);
     try {
@@ -130,6 +142,12 @@ export function RoomView({ me, roomId }: { me: User; roomId: string }) {
   const setDecisionStatus = (d: Decision, status: DecisionStatus) => {
     setDecisions((l) => upsert(l, { ...d, status }));
     mutate(`decisions/${d.id}`, "PATCH", { status });
+  };
+  const setDecisionOwner = (d: Decision) => {
+    const owner = window.prompt("Who owns this decision?", d.owner ?? "");
+    if (owner === null) return;
+    setDecisions((l) => upsert(l, { ...d, owner: owner.trim() || null }));
+    mutate(`decisions/${d.id}`, "PATCH", { owner });
   };
   const toggleAction = (a: ActionItem) => {
     setActions((l) => upsert(l, { ...a, done: !a.done }));
@@ -193,10 +211,12 @@ export function RoomView({ me, roomId }: { me: User; roomId: string }) {
 
         <form className="composer" onSubmit={(e) => { e.preventDefault(); send(draft); }}>
           <div className="chips">
-            <button type="button" disabled={aiBusy || sending} onClick={() => send("/summarize")}>Summarize</button>
-            <button type="button" disabled={aiBusy || sending} onClick={() => setDraft("/brainstorm ")}>Brainstorm…</button>
-            <button type="button" disabled={aiBusy || sending} onClick={() => send("/decisions")}>Track decisions</button>
-            <button type="button" onClick={() => setDraft((d) => (d.includes("@kreuu") ? d : `@kreuu ${d}`))}>@kreuu</button>
+            <button type="button" disabled={aiUnavailable || sending} onClick={() => send("/summarize")}>Summarize</button>
+            <button type="button" disabled={aiUnavailable || sending} onClick={() => setDraft("/brainstorm ")}>Brainstorm…</button>
+            <button type="button" disabled={aiUnavailable || sending} onClick={() => send("/decisions")}>Track decisions</button>
+            <button type="button" disabled={aiOff} onClick={() => setDraft((d) => (d.includes("@kreuu") ? d : `@kreuu ${d}`))}>@kreuu</button>
+            {aiOff && <span className="muted small">KREUU is off in this room</span>}
+            {!aiOff && aiLimitReached && <span className="muted small">KREUU's daily limit reached</span>}
           </div>
           <div className="row">
             <textarea
@@ -208,7 +228,7 @@ export function RoomView({ me, roomId }: { me: User; roomId: string }) {
                   send(draft);
                 }
               }}
-              placeholder="Message the room — mention @kreuu to bring in the AI"
+              placeholder={aiOff ? "Message the room" : "Message the room — mention @kreuu to bring in the AI"}
               rows={1}
               maxLength={20000}
             />
@@ -236,6 +256,16 @@ export function RoomView({ me, roomId }: { me: User; roomId: string }) {
           <div className="small" style={{ marginTop: "0.75rem" }}>Invite code: <code>{room.invite_code}</code></div>
           {room.purpose && <p className="muted small" style={{ marginBottom: 0 }}>{room.purpose}</p>}
         </section>
+
+        <AiSettings
+          room={room}
+          isOwner={myRole === "owner"}
+          usage={aiUsage}
+          onSave={(patch) => {
+            setRoom((r) => (r ? { ...r, ...patch } : r));
+            return mutate("settings", "PATCH", patch);
+          }}
+        />
 
         <section>
           <h3>Summary</h3>
@@ -269,6 +299,9 @@ export function RoomView({ me, roomId }: { me: User; roomId: string }) {
                   </div>
                   <div className="title">{d.title}</div>
                   {d.rationale && <div className="muted small">{d.rationale}</div>}
+                  <button className="linkish small" onClick={() => setDecisionOwner(d)}>
+                    {d.owner ? `Owner: ${d.owner}` : "Set owner"}
+                  </button>
                   {d.created_by_ai && <div className="muted small">captured by KREUU</div>}
                 </li>
               ))}
@@ -303,5 +336,69 @@ export function RoomView({ me, roomId }: { me: User; roomId: string }) {
         </section>
       </aside>
     </div>
+  );
+}
+
+function AiSettings({
+  room,
+  isOwner,
+  usage,
+  onSave,
+}: {
+  room: Room;
+  isOwner: boolean;
+  usage: AiUsage | null;
+  onSave: (patch: Partial<Pick<Room, "ai_enabled" | "ai_instructions" | "daily_ai_limit">>) => Promise<void>;
+}) {
+  const [instructions, setInstructions] = useState(room.ai_instructions);
+  const [limit, setLimit] = useState(String(room.daily_ai_limit));
+  const [saved, setSaved] = useState(false);
+  useEffect(() => setInstructions(room.ai_instructions), [room.ai_instructions]);
+  useEffect(() => setLimit(String(room.daily_ai_limit)), [room.daily_ai_limit]);
+
+  const dirty = instructions !== room.ai_instructions || limit !== String(room.daily_ai_limit);
+  const usageLine = usage && (
+    <div className="muted small">AI replies today: {usage.today} / {usage.limit}</div>
+  );
+
+  if (!isOwner) {
+    return (
+      <section>
+        <h3>KREUU</h3>
+        <div className="small">{room.ai_enabled ? "On in this room" : "Switched off by the room owner"}</div>
+        {room.ai_instructions && <p className="muted small" style={{ margin: "0.4rem 0" }}>Instructions: {room.ai_instructions}</p>}
+        {usageLine}
+      </section>
+    );
+  }
+
+  return (
+    <section className="stack" style={{ gap: "0.5rem" }}>
+      <h3 style={{ margin: 0 }}>KREUU settings</h3>
+      <label className="row small">
+        <input type="checkbox" checked={room.ai_enabled} style={{ width: "auto" }}
+          onChange={(e) => onSave({ ai_enabled: e.target.checked })} />
+        KREUU can answer in this room
+      </label>
+      <textarea
+        rows={3}
+        maxLength={2000}
+        placeholder="Instructions for KREUU here, e.g. “Act as our product strategist. Be blunt. Focus on the Q1 launch.”"
+        value={instructions}
+        onChange={(e) => { setInstructions(e.target.value); setSaved(false); }}
+      />
+      <label className="row small">
+        Daily reply limit
+        <input type="number" min={0} max={1000} value={limit} onChange={(e) => { setLimit(e.target.value); setSaved(false); }} style={{ width: 90 }} />
+      </label>
+      <div className="row">
+        <button className="small" disabled={!dirty}
+          onClick={async () => { await onSave({ ai_instructions: instructions, daily_ai_limit: Number(limit) || 0 }); setSaved(true); }}>
+          Save
+        </button>
+        {saved && !dirty && <span className="muted small">Saved</span>}
+      </div>
+      {usageLine}
+    </section>
   );
 }
